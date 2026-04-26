@@ -1,0 +1,46 @@
+# Size-matched 3-family config (mid-cost track of v4's §9 replication plan).
+#
+# Motivation (v4 §6.4): the default config has F_C = Mistral-Nemo (12B), which
+# creates a solver-skill gap large enough to swamp the family-advantage signal
+# at n = 50. This config forces all three families into the 7-9B class so
+# γ effects of ~3-5pt become resolvable.
+#
+# IMPORTANT: the F_C slug below is a PLACEHOLDER. Before launching, run:
+#
+#     python probe_models.py --size-matched
+#
+# ...and substitute whichever third-family slug returns OK. F_A and F_B are
+# the same as the default config.yaml and are already verified.
+
+# --- Budget knobs ---
+n_items: 50
+n_anchor: 50
+anchor_fraction: 0.30
+seed: 0
+
+anchor: gsm8k
+
+# --- Families ---
+families:
+  - family: F_A
+    backend: openai
+    model: meta-llama/llama-3.1-8b-instruct   # 8B, verified OK
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+
+  - family: F_B
+    backend: openai
+    model: qwen/qwen-2.5-7b-instruct           # 7B, verified OK
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+
+  - family: F_C
+    backend: openai
+    # PLACEHOLDER — replace after probing. Top candidates (2026-04):
+    #   01-ai/yi-1.5-9b-chat        # 9B, Yi lineage
+    #   internlm/internlm2_5-7b-chat# 7B, InternLM lineage
+    #   microsoft/phi-3-medium-128k-instruct   # 14B, slight size miss
+    #   openchat/openchat-7b        # 7B, OpenChat lineage
+    model: 01-ai/yi-1.5-9b-chat
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY

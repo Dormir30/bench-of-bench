@@ -1,0 +1,61 @@
+# 1-day real-LLM pilot configuration.
+#
+# Three open-weight / API-accessible model families are the *minimum* needed to
+# observe a ranking reversal (|F|>=2 for Prop 3; we use |F|=3 so we have a
+# majority winner and a non-trivial Kendall τ).
+#
+# Each family contributes ONE model for the 1-day scope. If the budget is
+# larger, add a second model_id under the same family (treated as replicates).
+#
+# To run in dry mode (no API, echo-only), launch with `--dry-run`.
+
+# --- Budget knobs ---
+n_items: 50           # per-benchmark size for synthetic arms
+n_anchor: 50          # size of the human anchor (GSM8K subset)
+anchor_fraction: 0.30 # λ for the anchor_mixed arm (Cor 3.2)
+seed: 0
+
+anchor: gsm8k
+
+# --- Families ---
+# NOTE: swap model ids / base_urls to match whatever you actually have keys for.
+# The defaults below are written for OpenRouter + OpenAI-compatible endpoints.
+families:
+  - family: F_A
+    backend: openai
+    model: meta-llama/llama-3.1-8b-instruct
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+
+  - family: F_B
+    backend: openai
+    # NOTE: OpenRouter の Qwen 2.5 7B は "-" 区切り。2026-04 時点で有効なのは下記。
+    # 一覧: https://openrouter.ai/models?q=qwen
+    model: qwen/qwen-2.5-7b-instruct
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+
+  - family: F_C
+    backend: openai
+    # NOTE: 2026-04 時点、Mistral-7B-Instruct 系は OpenRouter の
+    # endpoint が全て切られている (7b-instruct / v0.2 / v0.3 / :free すべて 404)。
+    # 代わりに Mistral-Nemo (12B Instruct) を使用。probe_models.py で検証済。
+    # フォールバック候補: mistralai/mixtral-8x7b-instruct
+    model: mistralai/mistral-nemo
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+
+
+# --- Alternate: HuggingFace local GPU ---
+# families:
+#   - family: F_A
+#     backend: hf
+#     model: meta-llama/Llama-3.1-8B-Instruct
+#     device: auto
+#     dtype: bfloat16
+#   - family: F_B
+#     backend: hf
+#     model: Qwen/Qwen2.5-7B-Instruct
+#   - family: F_C
+#     backend: hf
+#     model: mistralai/Mistral-7B-Instruct-v0.3
