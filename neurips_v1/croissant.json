@@ -49,7 +49,7 @@
   "description": "Simulation traces and a 1-day real-LLM feasibility pilot supporting the paper 'Bench-of-Benchmarks: When the Benchmark-Writer Rewrites the Leaderboard' (NeurIPS 2026 E&D Track). Includes 5-seed controlled simulation outputs (M1-M4 ablations, recursive collapse, FDP mitigation) and 10 LLM-generated benchmarks plus solver/grader traces for the real-LLM pilot.",
   "conformsTo": "http://mlcommons.org/croissant/1.1",
   "license": "https://creativecommons.org/licenses/by/4.0/",
-  "url": "https://anonymous.4open.science/r/bench-of-bench-XXXX/",
+  "url": "https://anonymous.4open.science/r/bench-of-bench-E062/",
   "version": "1.0.0",
   "citeAs": "Anonymous (2026). Bench-of-Benchmarks: When the Benchmark-Writer Rewrites the Leaderboard. NeurIPS 2026 (under review).",
   "datePublished": "2026-04",

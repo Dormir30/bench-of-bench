@@ -27,7 +27,7 @@ pdflatex main.tex
 
 - **Track**: Evaluations & Datasets (E&D)
 - **Page count**: 8 pp main paper + references on p.8/9 + appendices A/B/C on p.9 + checklist on pp.10-16. Within E&D Track 9-page limit.
-- **Anonymity**: Author block uses placeholder; the abstract URL is a placeholder (`bench-of-bench-XXXX`) until the anonymous.4open.science repo is created.
+- **Anonymity**: Author block uses placeholder; the abstract URL points to the anonymous mirror at `https://anonymous.4open.science/r/bench-of-bench-E062/`.
 - **OpenReview Primary Area**: Datasets and benchmarks; Evaluation methodology
 - **OpenReview Contribution Type**: Benchmark (+ Evaluation methodology if multi-select)
 
@@ -38,5 +38,5 @@ pdflatex main.tex
 - [x] All 16 NeurIPS Paper Checklist items answered with citations to paper sections
 - [x] Limitations explicit (§7) and pre-registered replication design (§9)
 - [x] Appendices: Proof Sketches (A), Croissant schema (B), Datasheet (C)
-- [ ] Anonymous repo URL inserted in Abstract footnote (replace `bench-of-bench-XXXX`)
+- [x] Anonymous repo URL inserted in Abstract footnote (`bench-of-bench-E062`)
 - [ ] Final compile + pdf size sanity-check
