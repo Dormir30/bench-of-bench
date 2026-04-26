@@ -1,0 +1,11 @@
+benchmark,arm,generator_family,tau_vs_H0,rho_vs_H0,winner_flip_vs_H0,top3_overlap_vs_H0,same_family_winner,fa_residual,n_problems
+B_anchor30_F_A,anchor_mixed,F_A,0.816496580927726,0.8660254037844387,0,1.0,0,-0.020000000000000018,50
+B_anchor30_F_B,anchor_mixed,F_B,0.0,0.0,1,1.0,0,-0.020000000000000018,50
+B_anchor30_F_C,anchor_mixed,F_C,0.33333333333333337,0.5,0,1.0,1,0.06000000000000005,50
+B_cross_F_A_by_F_C,cross_family,F_A,,,1,1.0,1,0.0,50
+B_cross_F_B_by_F_C,cross_family,F_B,0.0,0.0,1,1.0,0,-0.06000000000000005,50
+B_cross_F_C_by_F_A,cross_family,F_C,0.33333333333333337,0.5,0,1.0,1,0.06666666666666665,45
+B_self_F_A,self_loop,F_A,0.816496580927726,0.8660254037844387,0,1.0,0,-0.010000000000000009,50
+B_self_F_B,self_loop,F_B,,,1,1.0,0,0.0,50
+B_self_F_C,self_loop,F_C,-0.33333333333333337,-0.5,1,1.0,0,0.0,50
+H0_gsm8k,human_anchor,human,1.0,1.0,0,1.0,0,,50

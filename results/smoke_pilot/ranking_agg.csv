@@ -1,0 +1,5 @@
+arm,tau_vs_H0,rho_vs_H0,winner_flip,top3_overlap,same_family_winner,fa_residual,n_benchmarks
+anchor_mixed,,,0.0,1.0,0.3333333333333333,0.0,3
+cross_family,,,0.0,1.0,0.3333333333333333,0.0,3
+human_anchor,,,0.0,1.0,0.0,,1
+self_loop,,,0.0,1.0,0.3333333333333333,0.0,3

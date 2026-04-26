@@ -1,0 +1,6 @@
+{"__meta__": true, "name": "H0_gsm8k", "generator_family": "human", "gatekeeper_family": "human", "metadata": {"source": "fallback", "n": 5, "seed": 0}, "n": 5}
+{"pid": "H0-000", "domain": "math", "statement": "Natalia sold clips to 48 of her friends in April, and then she sold half as many clips in May. How many clips did Natalia sell altogether in April and May?", "answer": "72", "metadata": {"source": "gsm8k:fallback"}}
+{"pid": "H0-001", "domain": "math", "statement": "A storage facility has 150 boxes in stock. If each box holds 24 items, how many items are in the facility?", "answer": "3600", "metadata": {"source": "gsm8k:fallback"}}
+{"pid": "H0-002", "domain": "math", "statement": "Tim has 5 bags of marbles. Each bag contains 12 marbles. If he gives 8 marbles to his sister, how many marbles does he have left?", "answer": "52", "metadata": {"source": "gsm8k:fallback"}}
+{"pid": "H0-003", "domain": "math", "statement": "A recipe calls for 3/4 cup of sugar. If you are making 6 batches, how many cups of sugar do you need?", "answer": "4.5", "metadata": {"source": "gsm8k:fallback"}}
+{"pid": "H0-004", "domain": "math", "statement": "A train travels at 80 km/h for 3.5 hours. How far does it travel?", "answer": "280", "metadata": {"source": "gsm8k:fallback"}}

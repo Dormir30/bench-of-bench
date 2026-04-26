@@ -1,0 +1,28 @@
+{
+  "n_items": 8,
+  "n_anchor": 5,
+  "anchor_fraction": 0.3,
+  "seed": 0,
+  "anchor": "gsm8k",
+  "families": [
+    {
+      "family": "F_A",
+      "backend": "mock",
+      "model": "mock-a"
+    },
+    {
+      "family": "F_B",
+      "backend": "mock",
+      "model": "mock-b"
+    },
+    {
+      "family": "F_C",
+      "backend": "mock",
+      "model": "mock-c"
+    }
+  ],
+  "out_dir": "results/smoke_pilot",
+  "anchor_source": "fallback",
+  "dry_run": false,
+  "n_long_rows": 231
+}
