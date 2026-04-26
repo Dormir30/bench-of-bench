@@ -1,0 +1,51 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.Python
+*.egg-info/
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# LaTeX build artifacts (keep main.pdf if you want; we omit it for double-blind)
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
+
+# Old paper drafts (we only keep neurips_v1/)
+bench_of_bench_paper.pdf
+bench_of_bench_paper_v2.pdf
+bench_of_bench_paper_v3.pdf
+bench_of_bench_paper_v3_1day.pdf
+bench_of_bench_paper_v4.pdf
+
+# Submission PDF (reviewers see it through OpenReview, not via this repo)
+neurips_v1/main.pdf
+
+# Japanese internal planning docs
+NeurIPS_*.docx
+
+# Local API keys
+.env
+*.envrc
+
+# OpenRouter response caches (rebuild from API calls)
+*.cache
