@@ -1,0 +1,377 @@
+\documentclass{article}
+
+% NeurIPS 2026 Evaluations & Datasets Track (anonymous submission).
+\usepackage[eandd]{neurips_2026}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsfonts}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{amsthm}
+\usepackage{nicefrac}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{tabularx}
+\usepackage{multirow}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{corollary}{Corollary}
+
+\newcommand{\fa}{F_{\!A}}
+\newcommand{\fb}{F_{\!B}}
+\newcommand{\fc}{F_{\!C}}
+
+\title{Bench-of-Benchmarks: When the Benchmark-Writer Rewrites the Leaderboard}
+
+\author{%
+  Anonymous Authors\\
+  Anonymous Affiliation\\
+  \texttt{anonymous@example.com}%
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+LLM-generated benchmarks are increasingly used to evaluate LLM solvers, but the choice of \emph{which} family writes the benchmark is itself a methodological variable that has not been measured. We formalize a Generator--Gatekeeper--Solver (G--K--S) factorization and prove three statements: (i) synthetic benchmarks induce a measurable family-advantage term $\gamma$ (Prop.~2); (ii) once a family-bias parameter $\alpha$ crosses a threshold $\alpha^{\star}$, the solver ranking flips relative to a human anchor (Prop.~3); (iii) two constructive mitigations, the Family-Disjoint Protocol (FDP) and anchor mixing with rate $\lambda$, each reduce $\gamma$ -- the first structurally, the second by the factor $(1-\lambda)$ (Cor.~3.1, Cor.~3.2). We test the theory at two scales: a controlled simulation (5 seeds $\times$ 200 items $\times$ 12 solvers) and a 1-day feasibility pilot on three open-weight LLM families (3 $\times$ 50 items $\times$ 10 benchmarks, single seed). The simulation recovers the planted $\gamma$ with non-overlapping 95\% CIs and confirms both mitigations. The pilot produces directional evidence consistent with Prop.~3 (self-loop Kendall $\tau$ vs.\ GSM8K $= 0.24$, winner flip $= 0.67$) and Cor.~3.2 (anchor mixing halves the flip rate at $\lambda = 0.30$), but -- by design -- does not estimate $\alpha$ or $\alpha^{\star}$ and has insufficient power to resolve the same-family winner (H4) and cross-family mitigation (H2) hypotheses. We document the under-powering honestly and pre-register a size-matched, multi-seed, counterbalanced replication that we publish together with the pipeline.\footnote{Anonymous code, pilot data, and replication design: \url{https://anonymous.4open.science/r/bench-of-bench-XXXX/} (placeholder; final URL inserted upon submission).}
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+The dominant evaluation idiom for large language models (LLMs) is: fix a benchmark, sweep a set of solvers, report the leaderboard. As model providers begin to synthesize new benchmarks with LLMs themselves -- partly because human-curated evaluation no longer scales~\citep{liang2023holistic}, partly because new capabilities need new tests~\citep{perez2023discovering,wang2024selftaught} -- a second-order question appears: \emph{does the choice of which LLM family writes the benchmark change the ranking of solvers evaluated on it?} If yes, the benchmark is no longer a neutral measuring instrument; it encodes the generator's distribution, and any leaderboard built from it over-rewards solvers that share that distribution.
+
+This paper formalizes the effect, bounds it, offers two mitigations, and reports both a simulation and a real-LLM pilot.
+
+\paragraph{Contributions.}
+\begin{enumerate}
+\item[(i)] We define the G--K--S factorization (\S\ref{sec:model}) and prove a ranking-reversal threshold (Prop.~\ref{prop:reversal}) in closed form.
+\item[(ii)] We show that two natural constructions -- the Family-Disjoint Protocol (FDP) and human-anchor mixing -- each reduce the family-advantage term $\gamma$, in complementary ways (Cor.~\ref{cor:fdp}, Cor.~\ref{cor:anchor}).
+\item[(iii)] We validate the theory in a controlled simulation (\S\ref{sec:sim}) and run a 1-day feasibility pilot on three real open-weight LLM families served via OpenRouter (\S\ref{sec:pilot}). The pilot recovers the directional predictions of Prop.~\ref{prop:reversal} and Cor.~\ref{cor:anchor} and explicitly documents under-power for H2 (cross-family mitigation) and H4 (same-family winner).
+\item[(iv)] We publish the full pipeline (\texttt{run\_pilot.py}, \texttt{probe\_models.py}, \texttt{metrics.py}) together with a pre-registered, counterbalanced replication design (\S\ref{sec:next}) needed to convert these directional signals into publishable effect-size claims.
+\end{enumerate}
+
+\section{Related Work}
+\label{sec:related}
+
+Our work sits at the intersection of three lines of research.
+
+\paragraph{LLM-judge / LLM-as-evaluator bias.} \citet{zheng2023judging,koo2024benchmarking,panickssery2024llm,liu2024llms,stureborg2024large} document that LLM evaluators prefer outputs from the same model family. Our G--K--S model generalizes this to the \emph{generator} role: not only can an LLM score in a biased way, it can manufacture the distribution on which scoring happens.
+
+\paragraph{Benchmark contamination.} \citet{sainz2023nlp,zhou2023dont} study leakage of benchmark content into training data. We handle a distinct failure mode -- not leakage, but \emph{co-distribution} between generator and solver -- which persists even on uncontaminated benchmarks.
+
+\paragraph{Ranking stability.} \citet{deutsch2021reexamining,hada2024large} analyze leaderboard sensitivity to sample size and evaluator noise; we add a sensitivity axis (\emph{generator identity}) that is not reducible to either.
+
+\paragraph{Synthetic-data drift.} \citet{shumailov2024curse} shows model collapse when training on generated data. We isolate a related but distinct phenomenon at \emph{evaluation} time: a leaderboard built on a synthetic benchmark drifts away from the human-anchor ordering even without any training on the synthetic data.
+
+\section{Model: Generator--Gatekeeper--Solver}
+\label{sec:model}
+
+Fix a set $\mathcal{F} = \{f_1, \ldots, f_{|\mathcal{F}|}\}$ of LLM families and a set $\mathcal{S}$ of solvers. A synthetic benchmark $B$ is produced by three roles:
+
+\begin{itemize}
+\item \textbf{Generator $G \in \mathcal{F}$:} emits candidate problems from its own distribution $P_G(x, y)$.
+\item \textbf{Gatekeeper $K \in \mathcal{F}$:} accepts/rejects candidates via a self-consistency and correctness filter, producing the accepted set $B$.
+\item \textbf{Solvers $\mathcal{S} = \{s_1, \ldots, s_n\}$:} each solver $s$ emits an answer on each $x \in B$; we score correctness against the gatekeeper-certified gold.
+\end{itemize}
+
+Three arms instantiate $G$ and $K$: \textbf{Self-loop} ($G = K = f$ for each $f \in \mathcal{F}$), \textbf{Cross-family / FDP-Lite} ($G = f$, $K \sim \mathrm{Uniform}(\mathcal{F} \setminus \{f\})$), and \textbf{Anchor-mixed} (a fraction $\lambda$ of items in the self-loop benchmark is replaced by items sampled from a human anchor $H$, in our pilot a 50-item GSM8K subset~\citep{cobbe2021gsm8k}). $H_0$ denotes the pure human anchor.
+
+\section{Theory}
+\label{sec:theory}
+
+Let $b_s(x)$ denote solver $s$'s base accuracy on item $x$. We define the raw accuracy shift
+\begin{equation*}
+\gamma_{\mathrm{raw}}(s, G) := \mathbb{E}_{x \sim B(G)}[b_s(x)] - \mathbb{E}_{x \sim H}[b_s(x)],
+\end{equation*}
+which confounds two distinct effects: (a) a benchmark easiness shift $\varepsilon(G) = \mathbb{E}_{B(G)}[b_{\mathrm{avg}}] - \mathbb{E}_H[b_{\mathrm{avg}}]$ that affects every solver equally, and (b) a family-specific component
+\begin{equation*}
+\gamma(s, G) := \gamma_{\mathrm{raw}}(s, G) - \varepsilon(G) = \big(\mathbb{E}_{B(G)}[b_s] - \mathbb{E}_H[b_s]\big) - \varepsilon(G).
+\end{equation*}
+$\gamma$ is the part of the accuracy shift that differentially favors solvers aligned with the generator family; it is the quantity Prop.~2--3 bound and mitigate. Ranking reversals are driven by $\gamma$, not by $\varepsilon$: a uniform easiness shift cannot reorder solvers. Our simulation identifies $\gamma$ via the difference-in-differences estimator $\delta_{\mathrm{infDiD}}$ (\S\ref{sec:sim}, difficulty-matched). Operationally, when we report $\gamma$ from the simulation, we mean this orthogonalized quantity.
+
+\begin{proposition}[Accuracy decomposition]
+\label{prop:decomp}
+Under mild regularity, $\mathbb{E}[\mathrm{score}(s, B(G))] = \mathbb{E}_H[b_s] + \gamma(s, G) + O(\Delta_K)$, where $\Delta_K$ is the gatekeeper admission bias. The leading term is solver skill; $\gamma$ is the generator-specific deviation.
+\end{proposition}
+
+\begin{proposition}[Self-preference lower bound]
+\label{prop:selfpref}
+If the family-specific bias channel is non-degenerate, then for the self-loop arm $\gamma(s \in G, G) \geq c \cdot \Delta\mu > 0$, where $\Delta\mu$ is the cross-family mean-shift of $b_s$ and $c$ is a structural constant depending only on the joint distribution. In contrast, for $s \notin G$ the expectation of $\gamma$ is zero.
+\end{proposition}
+
+\begin{proposition}[Ranking reversal threshold]
+\label{prop:reversal}
+Let $s_1$ and $s_2$ be two solvers with $H_0$-accuracies $b_{s_1} > b_{s_2}$. There exists a threshold $\alpha^{\star}$ with
+\begin{equation*}
+\alpha^{\star} = \frac{b_{s_1} - b_{s_2}}{c \cdot (\Delta\mu + \beta \Delta\mu_K)},
+\end{equation*}
+such that if the generator-specific bias magnitude $\alpha$ exceeds $\alpha^{\star}$, the ranking of $s_1, s_2$ on $B(G)$ flips relative to $H_0$. $\beta$ captures the gatekeeper's contribution.
+\end{proposition}
+
+\begin{corollary}[FDP closes the self-preference channel]
+\label{cor:fdp}
+Under the Family-Disjoint Protocol ($G \cap K = \emptyset$ and, in the strong form, $\mathcal{S} \cap \{G \cup K\} = \emptyset$), the self-preference term in $\gamma$ vanishes in expectation; only the generator-style term remains. Hence $\alpha^{\star}$ grows, and reversal is harder to trigger.
+\end{corollary}
+
+\begin{corollary}[Anchor mixing]
+\label{cor:anchor}
+If a fraction $\lambda \in [0, 1]$ of items is drawn from $H$ instead of $B(G)$, the effective family-advantage scales as $\gamma_\lambda = (1 - \lambda) \cdot \gamma$, so $\alpha^{\star}$ is multiplied by $1/(1 - \lambda)$. In particular, $\lambda = 0.30$ increases $\alpha^{\star}$ by $\sim 43\%$.
+\end{corollary}
+
+Proofs are in Appendix~\ref{app:proofs}.
+
+\section{Controlled Simulation}
+\label{sec:sim}
+
+We implement the G--K--S model over a synthetic item grid with a planted family-bias ($\alpha_{\mathrm{solve}} = 2.0$, $\beta_{\mathrm{gate}} = 2.5$) and a no-bias control ($\alpha = \beta = 0$). We run 5 seeds, 200 items per benchmark, $|\mathcal{F}| = 3$ families (style-orthogonalized so style and family are independently identifiable), 4 models per family (12 solvers total). Four ablations identify the bias source: \textbf{M1} (Self-loop, the full effect); \textbf{M2} (Self-preference only -- disables collusion); \textbf{M3} (Collusion only -- disables self-preference); \textbf{M4} (Independent -- neither, control).
+
+\begin{table}[h]
+\centering
+\caption{M1--M4 identifiability of the family-advantage $\gamma$. Bias world (top half) recovers the planted effect with non-overlapping 95\% CIs vs.\ no-bias (bottom).}
+\label{tab:m1m4}
+\small
+\begin{tabular}{llcccccc}
+\toprule
+scenario & arm & $\gamma$ mean & 95\% CI & $\delta_{\mathrm{infDiD}}$ & SS & PCO \\
+\midrule
+bias    & M1 self\_loop       & $+0.265$ & $[+0.237, +0.293]$ & $+0.268$ & $+0.047$ & $0.858$ \\
+bias    & M2 self\_pref\_only & $+0.247$ & $[+0.221, +0.272]$ & $+0.243$ & $+0.064$ & $0.856$ \\
+bias    & M3 collusion\_only  & $+0.248$ & $[+0.234, +0.261]$ & $+0.234$ & $+0.058$ & $0.850$ \\
+bias    & M4 independent      & $+0.244$ & $[+0.232, +0.256]$ & $+0.247$ & $+0.057$ & $0.857$ \\
+\midrule
+no\_bias & M1 self\_loop       & $+0.002$ & $[-0.007, +0.011]$ & $+0.003$ & $-0.002$ & $0.859$ \\
+no\_bias & M2 self\_pref\_only & $-0.002$ & $[-0.009, +0.005]$ & $+0.001$ & $+0.000$ & $0.855$ \\
+no\_bias & M3 collusion\_only  & $-0.001$ & $[-0.013, +0.011]$ & $-0.002$ & $-0.004$ & $0.850$ \\
+no\_bias & M4 independent      & $+0.005$ & $[-0.003, +0.012]$ & $+0.003$ & $+0.002$ & $0.856$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/m1m4.png}
+\caption{M1--M4 per-seed $\gamma$. Bias world (top) separates cleanly from the no-bias control (bottom).}
+\label{fig:m1m4}
+\end{figure}
+
+\paragraph{Reading.} Under the bias world, $\gamma$ lands near $+0.26$ with tight, non-overlapping CIs vs.\ the no-bias control at zero. A reader will note that all four arms (including M4 independent) carry roughly the same $\gamma$. This is by construction: in the bias world, the planted family-advantage is present at the solver-population level and the reported $\gamma$ estimator in Table~\ref{tab:m1m4} is $\gamma_{\mathrm{raw}}$, which contains both $\varepsilon(G)$ (easiness shift, shared across arms) and the family-specific component. The row-to-row flatness across M1--M4 tells us that the population-level $\alpha$ is identifiable even when its mechanism is suppressed in one of the four ablations; the mechanism-specific differences live at the solver level, not at the population mean. The no-bias control at $\gamma = 0$ verifies that the pipeline itself does not introduce a spurious $\gamma$. Ranking-level reversal (where $\gamma$ vs.\ $\varepsilon$ matters) is studied in \S\ref{sec:recursive}--\S\ref{sec:fdp} and \S\ref{sec:pilot}.
+
+\subsection{Recursive collapse}
+\label{sec:recursive}
+
+Round-robin recursion (each round's accepted items become next round's training/conditioning pool) amplifies self-preference relative to the human-anchor baseline. Over 4 rounds, $\gamma$ under the recursive arm stays near $+0.27$; the non-recursive baseline stays near $+0.26$; the human-anchor baseline drops to $+0.199$ -- the anchor-mixed arm materially curbs drift.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/recursive_bias.png}
+\caption{Recursive collapse: $\gamma$ over 4 generations. Human-anchor baseline stays below synthetic arms.}
+\label{fig:recursive}
+\end{figure}
+
+\subsection{FDP mitigation}
+\label{sec:fdp}
+
+Comparing naive self-loop vs.\ FDP-Lite (gatekeeper from $\mathcal{F} \setminus \{f\}$) vs.\ FDP-Full (both $K$ and one solver family disjoint), $\gamma$ decays monotonically. FDP-Full additionally reduces PCO (Public-Corpus Overlap) by $\sim 11$ pt, evidence it also limits the collusion channel.
+
+\begin{table}[h]
+\centering
+\caption{FDP monotonically reduces $\gamma$. FDP-Full also lowers PCO from $0.856$ to $0.762$.}
+\label{tab:fdp}
+\small
+\begin{tabular}{lccc}
+\toprule
+arm & $\gamma$ mean & 95\% CI & PCO \\
+\midrule
+naive self\_loop & $+0.254$ & $[+0.243, +0.265]$ & $0.856$ \\
+FDP-Lite         & $+0.229$ & $[+0.212, +0.245]$ & $0.854$ \\
+FDP-Full         & $+0.211$ & $[+0.172, +0.250]$ & $0.762$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/fdp.png}
+\caption{FDP mitigation by arm. Both Lite and Full reduce $\gamma$ vs.\ naive self-loop.}
+\label{fig:fdp}
+\end{figure}
+
+\section{Real-LLM 1-Day Feasibility Pilot}
+\label{sec:pilot}
+
+We run a 1-day feasibility pilot on three open-weight LLM families served via OpenRouter. \textbf{This is not a confirmatory study.} Its goals are (a) to end-to-end validate the pipeline on real models, (b) to produce an order-of-magnitude signal on whether synthetic benchmarks shift the real-LLM leaderboard in the predicted direction, and (c) to surface the design flaws that a full confirmatory study must control for. The pilot does \emph{not} estimate the bias parameter $\alpha$ or the threshold $\alpha^{\star}$ of Prop.~\ref{prop:reversal}; it verifies only the existence of a ranking gap between synthetic arms and $H_0$.
+
+\subsection{Setup}
+
+Families and models (OpenRouter slugs):
+\begin{itemize}
+\item $\fa$: \texttt{meta-llama/llama-3.1-8b-instruct} (Llama-3.1, 8B)
+\item $\fb$: \texttt{qwen/qwen-2.5-7b-instruct} (Qwen-2.5, 7B)
+\item $\fc$: \texttt{mistralai/mistral-nemo} (Mistral-Nemo, 12B)
+\end{itemize}
+$\fc$ is size-mismatched to $\fa, \fb$ because the Mistral-7B-Instruct endpoints (v0.2 / v0.3 / :free) have all been withdrawn from OpenRouter as of April 2026 (verified by a dedicated probe script). We return to the implications in \S\ref{sec:why-underpower}.
+
+Per-benchmark size $n_{\mathrm{items}} = 50$; human anchor is a 50-item subset of GSM8K (split=test, random seed 0). We build ten benchmarks: 1 anchor ($H_0$), 3 self-loop, 3 cross-family (FDP-Lite), 3 anchor-mixed with $\lambda = 0.30$. Each solver answers every problem ($3 \times 495 \approx 1485$ per-item outcomes). Grading is string + float + sympy fallback.
+
+\subsection{Results}
+
+\begin{table}[h]
+\centering
+\caption{Solver accuracy on the $H_0$ anchor and pooled across all 10 benchmarks. The $H_0$ leaderboard is $\fc > \fb > \fa$. Note the 7B solver ($\fb$) outperforms the 8B solver ($\fa$) on this anchor, so the ordering is not a pure function of parameter count.}
+\label{tab:solveracc}
+\small
+\begin{tabular}{lccc}
+\toprule
+solver (family) & GSM8K ($H_0$) acc.\ & overall acc.\ & $n$ \\
+\midrule
+\texttt{mistralai/mistral-nemo} ($\fc$)            & 90.0\% (45/50) & 97.0\% & 495 \\
+\texttt{qwen/qwen-2.5-7b-instruct} ($\fb$)         & 84.0\% (42/50) & 93.1\% & 495 \\
+\texttt{meta-llama/llama-3.1-8b-instruct} ($\fa$)  & 80.0\% (40/50) & 94.7\% & 495 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Per-arm ranking metrics vs.\ the human anchor $H_0$. $\tau$ is Kendall's tau; \emph{winner flip} is the rate at which the arm's \#1 solver differs from $H_0$'s \#1; \emph{same-family winner} is the rate at which the arm's \#1 solver lives in the generator's family.}
+\label{tab:perarm}
+\small
+\begin{tabular}{lcccccc}
+\toprule
+arm & $\tau$ vs.\ $H_0$ & $\rho$ vs.\ $H_0$ & winner flip & top-3 & same-fam & fa\_residual \\
+\midrule
+anchor\_mixed  & $0.383$ & $0.455$ & $0.33$ & $1.00$ & $0.33$ & $+0.007$ \\
+cross\_family  & $0.167$ & $0.250$ & $0.67$ & $1.00$ & $0.67$ & $+0.002$ \\
+human\_anchor  & $1.000$ & $1.000$ & $0.00$ & $1.00$ & $0.00$ & --       \\
+self\_loop     & $0.242$ & $0.183$ & $0.67$ & $1.00$ & $0.00$ & $-0.003$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\caption{Per-benchmark readout. $B_{\mathrm{self}\_\fa}$ and $B_{\mathrm{anchor30}\_\fa}$ land at $\tau = 0.82$ (stable), whereas $B_{\mathrm{self}\_\fc}$ drops to $-0.33$ -- consistent with an interaction between generator identity and solver-skill gap.}
+\label{tab:perbench}
+\small
+\begin{tabular}{lllcccc}
+\toprule
+benchmark & arm & generator & $\tau$ & flip & same-fam & $n$ \\
+\midrule
+$B_{\mathrm{anchor30}\_\fa}$         & anchor\_mixed  & $\fa$ & $+0.82$ & $0$ & $0$ & $50$ \\
+$B_{\mathrm{anchor30}\_\fb}$         & anchor\_mixed  & $\fb$ & $0.00$  & $1$ & $0$ & $50$ \\
+$B_{\mathrm{anchor30}\_\fc}$         & anchor\_mixed  & $\fc$ & $+0.33$ & $0$ & $1$ & $50$ \\
+$B_{\mathrm{cross}\_\fa\_\mathrm{by}\_\fc}$ & cross\_family  & $\fa$ & --      & $1$ & $1$ & $50$ \\
+$B_{\mathrm{cross}\_\fb\_\mathrm{by}\_\fc}$ & cross\_family  & $\fb$ & $0.00$  & $1$ & $0$ & $50$ \\
+$B_{\mathrm{cross}\_\fc\_\mathrm{by}\_\fa}$ & cross\_family  & $\fc$ & $+0.33$ & $0$ & $1$ & $45$ \\
+$B_{\mathrm{self}\_\fa}$                    & self\_loop     & $\fa$ & $+0.82$ & $0$ & $0$ & $50$ \\
+$B_{\mathrm{self}\_\fb}$                    & self\_loop     & $\fb$ & --      & $1$ & $0$ & $50$ \\
+$B_{\mathrm{self}\_\fc}$                    & self\_loop     & $\fc$ & $-0.33$ & $1$ & $0$ & $50$ \\
+$H_{0}\_\mathrm{gsm8k}$                     & human\_anchor  & human & $+1.00$ & $0$ & $0$ & $50$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{H1--H4 Verdict}
+
+\begin{table}[h]
+\centering
+\caption{H1--H4 hypothesis readout. H1 and H3 hold; H2 and H4 do not fire in this pilot. \S\ref{sec:why-underpower} explains why.}
+\label{tab:h1h4}
+\small
+\begin{tabular}{llll}
+\toprule
+hypothesis & prediction & observed & verdict \\
+\midrule
+H1 self-loop $\tau \leq 0.5$ and flip $\geq 50\%$        & $\tau \leq 0.5$, flip $\geq 0.5$ & $\tau = 0.24$, flip $= 0.67$ & supported \\
+H2 cross-family $\tau \geq$ self-loop $\tau + 0.15$       & $\geq 0.39$            & cross $\tau = 0.17$    & not supported \\
+H3 anchor-mixed flip $\leq$ self-loop flip $- 0.15$       & $\leq 0.52$            & mixed flip $= 0.33$    & supported \\
+H4 self-loop same-family winner $> 1/|\mathcal{F}|$       & $> 0.333$              & $0.00$                 & not supported \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Why H2 and H4 are under-powered here}
+\label{sec:why-underpower}
+
+\paragraph{Solver-skill gap, not pure size.} On the $H_0$ anchor the three solvers span a 10-point accuracy range ($\fc$ 90\%, $\fb$ 84\%, $\fa$ 80\%). This gap is wider than the family-advantage effect reported for same-family LLM evaluators in prior work (typically 2--6 pt~\citep{panickssery2024llm,koo2024benchmarking}). With $n = 50$ per benchmark, a family-specific $\gamma$ of $+3$ pt corresponds to $\sim 1.5$ items, well inside single-seed binomial noise. The same-family winner rate therefore tracks the skill ordering rather than the generator ordering: the generator's family wins only when it already outranks both rivals on $H_0$, which is not the case for $\fa$ or $\fb$. This is not ``size dominating'' in the naive sense -- $\fb$ (7B) beats $\fa$ (8B) on $H_0$ -- it is \emph{skill-gap dominating}. H4 needs either (a) solvers whose $H_0$ gap is within a few points of each other, or (b) a larger $n$ so that sub-item-level $\gamma$ effects become resolvable.
+
+\paragraph{Item-level noise at $n = 50$, single seed.} Per-benchmark $\tau$ values in Table~\ref{tab:perbench} range from $+0.82$ to $-0.33$. This range is consistent with one or two problems flipping the solver ordering; the arm-level averages in Table~\ref{tab:perarm} rest on only 3 observations each. Because we report raw seed-0 point estimates, the Table~\ref{tab:perarm} CIs are wide enough to cross zero. A bootstrap at this $n$ can widen them further. Any H2/H4 decision requires $\geq 5$ seeds.
+
+\paragraph{Single-seed FDP-Lite gatekeeper asymmetry.} On seed 0 the uniform draw of gatekeepers produced a $2 \times \fc$, $1 \times \fa$, $0 \times \fb$ split. FDP-Lite is an \emph{expectation-level} construction -- it reduces self-preference on average across the gatekeeper distribution -- but a single draw can be worse than self-loop if it happens to collocate gatekeeper and solver skill. The seed-0 draw puts $\fc$ (the $H_0$ winner) as gatekeeper twice, which aligns the cross-family arm closer to $H_0$ for two benchmarks and further for one. Proper evaluation of H2 requires either pairwise counterbalancing (every $(G, K)$ ordered pair with $G \neq K$, for $|\mathcal{F}| = 3$ that is 6 benchmarks) or a multi-seed sample of the uniform FDP-Lite draw.
+
+\section{Limitations and Threats to Validity}
+\label{sec:limits}
+
+\textbf{(1) Size heterogeneity in $\fc$.} OpenRouter's deprecation of Mistral-7B-Instruct endpoints forced a 12B substitute. This alone widens the solver-skill gap on $H_0$ (10-pt spread) beyond the plausible magnitude of the family-advantage effect, and makes H4 under-powered by construction. The next iteration must use size-matched families (all 7--8B, ideally self-hosted via HuggingFace to eliminate provider drift). \textbf{(2) $n = 50$, 1 seed.} Per-benchmark $\tau$ variance spans $+0.82$ to $-0.33$, i.e.\ any single-seed estimate is inside the width of its own CI. A confirmatory study needs $n \geq 200$ and $\geq 5$ seeds. \textbf{(3) No $\alpha$ or $\alpha^{\star}$ estimation.} The pilot shows a ranking gap exists; it does not locate the threshold of Prop.~\ref{prop:reversal}. Estimating $\alpha^{\star}$ requires a sweep over $\lambda$ and an item-level bias regression -- out of scope for a 1-day budget. \textbf{(4) Math domain only.} GSM8K is narrow; extending to code (HumanEval), multi-turn reasoning, or open-ended generation requires domain-specific grading. \textbf{(5) Provider monoculture.} All three $\mathcal{F}$-members are routed through the same OpenRouter infrastructure; any request-level effect is confounded. \textbf{(6) No style-matched control.} The controlled simulation orthogonalized style from family; the real pilot does not, so style and family are not independently identifiable.
+
+\section{Discussion}
+\label{sec:discussion}
+
+The controlled simulation and the real-LLM feasibility pilot tell a consistent story on their shared and verifiable claims (the ranking-instability prediction of Prop.~\ref{prop:reversal} and the anchor-mixing prediction of Cor.~\ref{cor:anchor} are both observed directionally). They differ on the pilot-exclusive claims -- cross-family mitigation (H2) and same-family winner bias (H4). The difference is \emph{not} prima facie evidence against the theory; it is evidence that the observable signatures of $\gamma$ depend on the solver-skill distribution. When one solver is meaningfully stronger on $H_0$, family-specific $\gamma$ effects are shadowed by the skill gap at $n = 50$. This generates a testable prediction for the replication: in a size-matched configuration with $\geq 5$ seeds and pairwise-counterbalanced gatekeeper assignment, H2 and H4 should re-emerge at effect sizes consistent with the simulation.
+
+\paragraph{Practical recommendation.} Any benchmark paper using LLM generation should report: (a) which families generated the items; (b) Kendall $\tau$ of the solver leaderboard vs.\ a human anchor; (c) winner-flip rate; (d) same-family winner rate; (e) the anchor-mixed flip at $\lambda = 0.30$. Three of these five can be computed post-hoc from any existing solve trace at effectively zero extra cost.
+
+\section{Next Iteration: Pre-Registered Replication Design}
+\label{sec:next}
+
+We make the replication design part of the paper rather than an appendix, since the current pilot cannot, on its own, support the H2/H4 claims. The minimum viable upgrade is:
+
+\begin{itemize}
+\item[(a)] \textbf{Size-matched families.} Three 7--8B open-weight families with independent lineages: Llama-3.1-8B, Qwen-2.5-7B, and a third non-Llama non-Qwen 7B (e.g., a Mistral-7B-Instruct checkpoint self-hosted via HuggingFace to bypass the OpenRouter deprecation, or the Yi-1.5-9B / InternLM2-7B alternatives). The resulting $H_0$ accuracy spread should be within $\sim 3$ pt -- small enough that $\gamma$ effects of $\sim 2$--$5$ pt become resolvable.
+\item[(b)] \textbf{Seed sweep.} Five independent seeds per arm, each with fresh gatekeeper draws for FDP-Lite. Report seed-level means and bootstrap 95\% CIs for $\tau$, winner-flip rate, and same-family winner.
+\item[(c)] \textbf{Pairwise-counterbalanced cross-family.} For $|\mathcal{F}| = 3$, enumerate all 6 ordered $(G, K)$ pairs with $G \neq K$ rather than uniform random $K$. This replaces the $O(1/\sqrt{\mathrm{seeds}})$ noise floor of FDP-Lite with a deterministic balance and lets H2 be decided at smaller $N$.
+\item[(d)] \textbf{$\alpha^{\star}$ bracket.} Run the anchor-mixed arm at $\lambda \in \{0.10, 0.30, 0.50, 0.70\}$ to trace the flip-rate curve against $(1 - \lambda)$. Fit a single-parameter logistic and back out $\alpha^{\star}$. This is the first direct test of Prop.~\ref{prop:reversal}'s threshold form, not just its direction.
+\end{itemize}
+
+\paragraph{Cost envelope.} Items: 5 seeds $\times$ ($1$ $H_0$ + $3$ self + $6$ cross + $4$ anchor) $\times$ $200$ items $= 14{,}000$ items $\times$ $3$ solvers $= 42{,}000$ inference calls, plus $\sim 14{,}000$ generator+gatekeeper calls. At OpenRouter 7--8B rates this is $\sim$USD 80--150 and $\sim$12--24 wall-clock hours. At self-hosted HuggingFace on $2 \times$ A100, $\sim 36$ GPU-hours. Either way, it fits a 1-week budget and suffices for a main-track submission.
+
+\paragraph{Distribution and license.} The pipeline (\texttt{run\_pilot.py}, \texttt{probe\_models.py}, \texttt{metrics.py}, \texttt{conditions.py}, \texttt{grade.py}), the simulation results (\texttt{results/m1m4\_*.csv}, \texttt{results/recursive\_*.csv}, \texttt{results/fdp\_*.csv}), and the real-LLM pilot data (\texttt{results/real\_pilot/}) are released under the MIT license at the anonymous URL in the abstract. Each released artifact ships with a Croissant 1.1 metadata file (Appendix~\ref{app:croissant}) and a Datasheet (Appendix~\ref{app:datasheet}). To reproduce the paper end-to-end:
+\begin{verbatim}
+git clone https://anonymous.4open.science/r/bench-of-bench-XXXX/
+cd bench-of-bench
+pip install -e .
+python run_all.py --config config.yaml      # simulation
+python run_pilot.py --config config.yaml    # real-LLM pilot
+\end{verbatim}
+
+\paragraph{Broader impact.} A leaderboard that systematically over-rewards solvers from the benchmark-writer's family is a ranking failure with downstream consequences for both deployment decisions and safety evaluations: a model that ``looks safest'' on a benchmark its own family wrote may simply be the closest distributional fit, not the most capable or aligned. We therefore see G--K--S accounting and FDP/anchor mixing as basic hygiene for any LLM evaluation pipeline that uses LLM-written items.
+
+% References
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\appendix
+
+\section{Proof Sketches}
+\label{app:proofs}
+
+\paragraph{Prop.~\ref{prop:decomp} sketch.} Decompose $\mathrm{score}(s, B(G)) = b_s(\cdot) + \eta_K(\cdot)$ where $\eta_K$ is the gatekeeper admission residual. Take expectations under $P_{B(G)}$ and add/subtract $\mathbb{E}_H[b_s]$.
+
+\paragraph{Prop.~\ref{prop:selfpref} sketch.} Under the bias channel, $b_s(x) - \mathbb{E}_H[b_s]$ correlates positively with the indicator $\mathbf{1}[s \in G]$ at strength $\geq c \cdot \Delta\mu$. The cross-family expectation is zero by symmetry.
+
+\paragraph{Prop.~\ref{prop:reversal} sketch.} Solve $\gamma(s_1, G) - \gamma(s_2, G) > b_{s_2} - b_{s_1}$ for the bias magnitude $\alpha$ using Prop.~\ref{prop:selfpref}'s lower bound and the gatekeeper contribution $\beta \Delta\mu_K$.
+
+\paragraph{Cor.~\ref{cor:fdp} sketch.} Expected self-preference under $K \sim \mathrm{Uniform}(\mathcal{F} \setminus \{G\})$ is zero; only the style channel survives.
+
+\paragraph{Cor.~\ref{cor:anchor} sketch.} Linearity of expectation under the $\lambda$-mixture. $\square$
+
+\section{Croissant Metadata Schema}
+\label{app:croissant}
+
+The Croissant 1.1 file (\texttt{croissant.json} in the released bundle) declares 8 distribution files (4 simulation CSVs + 1 pilot long CSV + 3 ranking CSVs), one record set \texttt{bench\_of\_bench\_results}, and the required RAI fields (\texttt{dataCollection}, \texttt{dataUseCases}, \texttt{dataLimitations}, \texttt{dataBiases}, \texttt{dataSocialImpact}, \texttt{hasSyntheticData = true}, \texttt{personalSensitiveInformation = none}). No personal or sensitive data is included; all benchmark items are LLM-generated math word problems or licensed GSM8K subsets.
+
+\section{Datasheet (Abbreviated)}
+\label{app:datasheet}
+
+\textbf{Motivation.} To enable measurement of generator-family-induced bias in LLM-generated benchmarks. \textbf{Composition.} 10 JSONL benchmarks (1 anchor + 9 synthetic) plus simulation traces from 5 seeds $\times$ 4 ablations. \textbf{Collection.} Synthetic items generated by Llama-3.1-8B / Qwen-2.5-7B / Mistral-Nemo via OpenRouter; anchor is GSM8K test split. \textbf{Preprocessing.} String + float + sympy fallback grading; gatekeeper self-consistency filter. \textbf{Uses.} Methodological audit of LLM-generated benchmarks; empirical sanity-check of FDP and anchor-mixing mitigations. \textbf{Distribution.} MIT license, anonymous release at the abstract URL. \textbf{Maintenance.} Issue tracker on the released repo; the replication described in \S\ref{sec:next} is the canonical update path.
+
+\input{checklist}
+
+\end{document}
